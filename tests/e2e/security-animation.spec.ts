@@ -54,7 +54,7 @@ test('pending payment confirmation verifies the same order without creating anot
   });
   await page.goto('/checkout');
   await expect(page.getByText('Payment capture is pending', { exact: true }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Check payment status', exact: true }).click();
+  await page.getByRole('button', { name: 'Pay again', exact: true }).click();
   await expect(page.getByText('Order Confirmed!', { exact: true })).toBeVisible();
   expect(created).toBe(0); expect(verified).toBe(2);
 });

@@ -22,7 +22,7 @@ export function submitPayuForm(action: string, fields: Record<string, string>) {
       // usable. This says nothing about the provider's transaction outcome.
       window.stop();
       cleanup();
-      reject(new Error('The browser could not open PayU. Your payment result is still unknown. Check payment status below; retry only after PayU confirms this attempt has ended. If it stays pending, contact support with your order reference.'));
+      reject(new Error('The browser could not open PayU. Your payment result is still unknown. Pay again will verify the saved payment before another checkout can open. If it stays pending, return to your orders or contact support with your order reference.'));
     };
     const departed = () => { cleanup(); resolve(); };
     const blocked = (event: SecurityPolicyViolationEvent) => {

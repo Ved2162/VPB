@@ -43,7 +43,7 @@ test('a restored sandbox checkout clears only its old receipt and opens a fresh 
   await expect(page).toHaveURL('http://127.0.0.1:3100/checkout');
   expect(await page.evaluate(() => sessionStorage.getItem('vpb-payu-order'))).toBeNull();
   expect(await page.evaluate(() => sessionStorage.getItem('vpb-checkout-request'))).toBeNull();
-  await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue to PayU', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Fresh Live checkout', exact: true })).toBeVisible();
   expect(created).toBe(1);
@@ -72,7 +72,7 @@ test('a Live environment mismatch never clears the saved attempt or offers anoth
   await page.route('**/api/payment/payu/verify', route => route.fulfill({ status: 409, json: { ok: false, error: 'Payment environment mismatch' } }));
   await page.goto('/checkout?paymentOrder=' + orderId);
   await expect(page.getByText('Payment environment mismatch', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue to PayU', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('vpb-payu-order'))).toBe(orderId);
 });
@@ -140,7 +140,7 @@ test('blocked form navigation explains recovery and repeated clicks never create
   // pending. Inspect/interact with the still-live document directly here.
   await expect.poll(() => page.evaluate(() => document.body.textContent)).toContain('The browser could not open PayU');
   await page.evaluate(() => {
-    const button = Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Check payment status');
+    const button = Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Pay again');
     if (!button) throw new Error('Payment status recovery button is missing');
     button.click(); button.click();
   });
@@ -161,11 +161,11 @@ test('pending recovery polls with a bound and still allows a later manual check'
   for (let i = 1; i <= 5; i++) {
     await page.clock.fastForward(i * 5000);
     await expect.poll(() => checks).toBe(i + 1);
-    await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toBeEnabled();
   }
   await page.clock.fastForward(120000);
   expect(checks).toBe(6);
-  await page.getByRole('button', { name: 'Check payment status', exact: true }).click();
+  await page.getByRole('button', { name: 'Pay again', exact: true }).click();
   await expect.poll(() => checks).toBe(7);
 });
 
@@ -207,8 +207,61 @@ test('initiation errors remain actionable without submitting to PayU', async ({ 
   await page.goto('/checkout');
   await page.getByRole('button', { name: 'Continue to Payment', exact: true }).click();
   await expect(page.getByText('Delivery address incomplete', { exact: true })).toBeVisible();
+  await expect(page.getByText('Payment could not be started', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue to PayU', exact: true })).toBeEnabled();
   expect(await page.evaluate(() => sessionStorage.getItem('vpb-payu-order'))).toBeNull();
+});
+
+test('configuration failures preserve the cart and request across repeated checkout visits until payment becomes available', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('**/api/payment/create', async route => {
+    requests.push(route.request().postDataJSON().idempotencyKey);
+    await route.fulfill(requests.length < 3
+      ? { status: 503, json: { ok: false, error: 'PayU configuration is incomplete. Please contact support.' } }
+      : { json: { ok: true, orderId, action: 'https://test.payu.in/_payment', fields: { txnid: 'c'.repeat(24), amount: '95.00' } } });
+  });
+  await page.route('https://test.payu.in/_payment', route => route.fulfill({ contentType: 'text/html', body: '<h1>Payment ready</h1>' }));
+  for (let visit = 0; visit < 2; visit++) {
+    await page.goto('/checkout');
+    await page.getByRole('button', { name: 'Continue to Payment', exact: true }).click();
+    await expect(page.getByText('Payment could not be started', { exact: true })).toBeVisible();
+    await expect(page.getByText('We’re unable to confirm your payment', { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem('vpb-payu-order'))).toBeNull();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('vpb_cart') || '[]'))).toHaveLength(1);
+    await page.goto('/shop');
+  }
+  await page.goto('/checkout');
+  await page.getByRole('button', { name: 'Continue to Payment', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Payment ready' })).toBeVisible();
+  expect(requests).toHaveLength(3);
+  expect(new Set(requests).size).toBe(1);
+});
+
+test('an unavailable saved receipt clears stale recovery state while preserving the cart for future visits', async ({ page }) => {
+  let checks = 0;
+  await page.addInitScript(orderId => {
+    if (sessionStorage.getItem('receipt-fixture-initialized')) return;
+    sessionStorage.setItem('receipt-fixture-initialized', 'true');
+    sessionStorage.setItem('vpb-payu-order', orderId);
+    sessionStorage.setItem('vpb-checkout-request', JSON.stringify({ id: crypto.randomUUID(), fingerprint: 'old cart' }));
+  }, orderId);
+  await page.route('**/api/payment/payu/verify', route => {
+    checks++;
+    return route.fulfill({ status: 404, json: { ok: false, error: 'Order not found' } });
+  });
+  await page.goto('/checkout?paymentOrder=' + orderId);
+  await expect(page.getByText('Order not found', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL('http://127.0.0.1:3100/checkout');
+  expect(await page.evaluate(() => sessionStorage.getItem('vpb-payu-order'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('vpb-checkout-request'))).toBeNull();
+  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toHaveCount(0);
+  for (let visit = 0; visit < 3; visit++) {
+    await page.goto('/shop');
+    await page.goto('/checkout');
+    await expect(page.getByRole('button', { name: 'Continue to Payment', exact: true })).toBeEnabled();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('vpb_cart') || '[]'))).toHaveLength(1);
+  }
+  expect(checks).toBe(1);
 });
 
 test('a missing email is saved with delivery details once and payment opens PayU directly', async ({ page, context }) => {
@@ -244,9 +297,9 @@ test('pending return and refresh never display confirmation; a later verified ca
   await expect(page.getByText(/PayU has not confirmed a final payment result yet/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Order Confirmed!', exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toBeVisible();
   status = 'paid';
-  await page.getByRole('button', { name: 'Check payment status', exact: true }).click();
+  await page.getByRole('button', { name: 'Pay again', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Order Confirmed!', exact: true })).toBeVisible();
 });
 
@@ -256,13 +309,13 @@ test('cancelled payment offers retry on the same order; verification errors neve
     ? { json: { ok: true, orderId, paymentStatus: 'failed' } }
     : { status: 400, json: { ok: false, error: 'Payment verification failed' } }));
   await page.goto('/checkout?paymentOrder=' + orderId);
-  await expect(page.getByRole('button', { name: 'Retry payment', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toBeVisible();
   let retriedOrder = '';
   await page.route('**/api/payment/retry', async route => {
     retriedOrder = route.request().postDataJSON().orderId;
     await route.fulfill({ status: 503, json: { ok: false, error: 'PayU verification is temporarily unavailable' } });
   });
-  await page.getByRole('button', { name: 'Retry payment', exact: true }).click();
+  await page.getByRole('button', { name: 'Pay again', exact: true }).click();
   await expect(page.getByText('PayU verification is temporarily unavailable', { exact: true })).toBeVisible();
   expect(retriedOrder).toBe(orderId);
   failed = false;
@@ -280,10 +333,8 @@ test('an unverified initiated checkout remains checkable until cancellation is c
   await expect(page.getByText('Payment not completed', { exact: true })).toBeVisible();
   await expect(page.getByText(/PayU has not confirmed a final payment result yet/)).toBeVisible();
   await expect(page.getByText('We’re unable to confirm your payment', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Retry payment', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toHaveCount(0);
   cancelled = true;
-  await page.getByRole('button', { name: 'Check payment status', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Retry payment', exact: true })).toBeVisible();
   let retriedOrder = '', postedId = '';
   await page.route('**/api/payment/retry', async route => {
     retriedOrder = route.request().postDataJSON().orderId;
@@ -293,7 +344,7 @@ test('an unverified initiated checkout remains checkable until cancellation is c
     postedId = new URLSearchParams(route.request().postData() || '').get('txnid') || '';
     await route.fulfill({ contentType: 'text/html', body: '<h1>PayU fixture checkout</h1>' });
   });
-  await page.getByRole('button', { name: 'Retry payment', exact: true }).click();
+  await page.getByRole('button', { name: 'Pay again', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'PayU fixture checkout', exact: true })).toBeVisible();
   expect(retriedOrder).toBe(orderId);
   expect(postedId).toBe('b'.repeat(24));
@@ -354,15 +405,25 @@ test('a browser cache restore refreshes payment status without creating another 
 });
 
 test('bank processing remains checkable after Back or refresh and never offers a second charge', async ({ page }) => {
+  let checks = 0, charges = 0;
   await page.addInitScript(orderId => sessionStorage.setItem('vpb-payu-order', orderId), orderId);
-  await page.route('**/api/payment/payu/verify', route => route.fulfill({ json: {
-    ok: true, orderId, paymentStatus: 'pending', providerState: 'auth', attemptId: 'a'.repeat(24), canRetry: false,
-  } }));
+  await page.route('**/api/payment/create', route => { charges++; return route.abort(); });
+  await page.route('**/api/payment/retry', route => { charges++; return route.abort(); });
+  await page.route('**/api/payment/payu/verify', route => {
+    checks++;
+    return route.fulfill({ json: { ok: true, orderId, paymentStatus: 'pending', providerState: 'auth', attemptId: 'a'.repeat(24), canRetry: false } });
+  });
   await page.goto('/checkout');
-  await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toHaveCount(0);
+  const options = page.locator('[aria-label="Payment recovery options"]');
+  await expect(options.getByRole('button')).toHaveCount(1);
+  await expect(options.getByRole('link', { name: 'Return to my orders', exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Pay again', exact: true }).click();
+  await expect.poll(() => checks).toBe(2);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Check payment status', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Retry payment', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pay again', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Pay again', exact: true }).click();
+  await expect.poll(() => checks).toBe(4);
+  expect(charges).toBe(0);
 });

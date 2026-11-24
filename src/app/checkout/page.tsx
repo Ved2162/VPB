@@ -155,7 +155,13 @@ export default function CheckoutPage() {
       const response = await apiFetch('/api/payment/payu/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId }) });
       const confirmation = await response.json();
       if (recoverRetiredTestCheckout(confirmation)) return;
-      if (response.status === 404) { sessionStorage.removeItem('vpb-payu-order'); setPendingReceipt(null); }
+      if (response.status === 404) {
+        sessionStorage.removeItem('vpb-payu-order');
+        sessionStorage.removeItem('vpb-checkout-request');
+        window.history.replaceState(null, '', '/checkout');
+        setPendingReceipt(null); setOrder(null); setPaymentFailed(false);
+        setProviderState(null); setActiveAttemptId(null);
+      }
       if (!confirmation.ok) throw new Error(confirmation.error || 'Payment verification is pending. Check again shortly.');
       const result = await (await apiFetch('/api/orders/' + orderId)).json();
       if (!result.ok || !result.order) throw new Error('Order details are temporarily unavailable. Check again or visit My Orders.');
@@ -167,7 +173,7 @@ export default function CheckoutPage() {
       setCanPayAgain(confirmation.canRetry === true && !!attemptId);
       if (confirmation.paymentStatus !== 'paid') {
         setVerificationPaused(confirmation.paymentStatus === 'failed');
-        return;
+        return { canRetry: confirmation.paymentStatus === 'failed' || confirmation.canRetry === true && !!attemptId, attemptId };
       }
       setPendingReceipt(null); setStep(4); clear();
       sessionStorage.removeItem('vpb-payu-order');
@@ -225,7 +231,12 @@ export default function CheckoutPage() {
 
   const placeOrder = async (retryOrderId?: string) => {
     if (placing || paymentAction.current) return;
-    if (pendingReceipt && !paymentFailed && !canPayAgain) { await verifyReceipt(pendingReceipt); return; }
+    let previousAttemptId = activeAttemptId;
+    if (pendingReceipt && !paymentFailed && !canPayAgain) {
+      const verified = await verifyReceipt(pendingReceipt);
+      if (!verified?.canRetry) return;
+      previousAttemptId = verified.attemptId;
+    }
     const existingId = retryOrderId || pendingReceipt;
     if (!existingId && (!sel || !hasDeliveryEmail)) { toast('Complete your delivery address and email first'); setStep(1); return; }
     paymentAction.current = true;
@@ -240,7 +251,7 @@ export default function CheckoutPage() {
       }
       const response = await apiFetch(existingId ? '/api/payment/retry' : '/api/payment/create', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-        body: JSON.stringify(existingId ? { orderId: existingId, ...(activeAttemptId ? { previousAttemptId: activeAttemptId } : {}) } : { items: lines.map(l => ({ id: l.id, qty: l.qty })), address: sel, email: deliveryEmail.trim(), idempotencyKey: checkoutRequest.id }) });
+        body: JSON.stringify(existingId ? { orderId: existingId, ...(previousAttemptId ? { previousAttemptId } : {}) } : { items: lines.map(l => ({ id: l.id, qty: l.qty })), address: sel, email: deliveryEmail.trim(), idempotencyKey: checkoutRequest.id }) });
       const result = await response.json();
       if (recoverRetiredTestCheckout(result)) return;
       if (!response.ok || !result.ok) {
@@ -414,18 +425,9 @@ export default function CheckoutPage() {
                               <p className="font-serif text-lg font-bold text-[#1c0f0a]">{canPayAgain || providerState === 'initiated' ? 'Payment not completed' : 'Awaiting payment confirmation'}</p>
                               <p className="mt-1 text-sm text-stone-500">{canPayAgain
                                 ? 'Your payment was not completed. Tap Pay again to open a fresh PayU checkout for this order. Close any older PayU page and use the new checkout.'
-                                : 'PayU has not confirmed a final payment result yet. Your order is saved. Check the status here before making another payment.'}</p>
-                              <p className="mt-1 text-xs text-stone-400">Your order is saved{order?.orderNumber ? `: ${order.orderNumber}` : ''}. {canPayAgain ? 'Your cart and delivery details are ready.' : 'Check the current payment before trying again.'}</p>
+                                : 'PayU has not confirmed a final payment result yet. Your order is saved. Pay again will verify this payment before another checkout can open.'}</p>
+                              <p className="mt-1 text-xs text-stone-400">Your order is saved{order?.orderNumber ? `: ${order.orderNumber}` : ''}. {canPayAgain ? 'Your cart and delivery details are ready.' : 'A payment still being processed will not be charged again.'}</p>
                             </div>
-                          </div>
-                          <div className="mt-5 flex flex-col gap-2.5">
-                            {canPayAgain && <button onClick={() => placeOrder(pendingReceipt)} disabled={placing || retryAfter > 0} className="btn-primary w-full !py-3.5 disabled:opacity-60">
-                              {placing ? <ButtonLoader label="Opening PayU…" /> : <><Lock size={14} /> Pay again</>}
-                            </button>}
-                            <button onClick={() => verifyReceipt(pendingReceipt)} disabled={placing || retryAfter > 0} className="btn-primary w-full !py-3.5 disabled:opacity-60">
-                              {placing ? <ButtonLoader label="Checking…" /> : <><RefreshCw size={14} /> Check payment status</>}
-                            </button>
-                            <Link href="/account" className="btn-ghost w-full text-center">Return to my orders</Link>
                           </div>
                         </>
                       )}
@@ -442,12 +444,6 @@ export default function CheckoutPage() {
                               <p className="mt-1 text-sm text-stone-500">Your order is safely saved. You can try paying again — the same order will be used.</p>
                             </div>
                           </div>
-                          <div className="mt-5 flex flex-col gap-2.5">
-                            <button onClick={() => { setErr(''); placeOrder(pendingReceipt); }} disabled={placing || retryAfter > 0} className="btn-primary w-full !py-3.5 disabled:opacity-60">
-                              {placing ? <ButtonLoader label="Opening PayU…" /> : <><Lock size={14} /> Retry payment</>}
-                            </button>
-                            <Link href="/account" className="btn-ghost w-full text-center">Return to my orders</Link>
-                          </div>
                         </>
                       )}
 
@@ -460,24 +456,14 @@ export default function CheckoutPage() {
                             </span>
                             <div>
                               <p className="font-serif text-lg font-bold text-[#1c0f0a]">
-                                {err ? (retryAfter > 0 ? 'Too many attempts' : "We’re unable to confirm your payment") : "We’re unable to confirm your payment"}
+                                {retryAfter > 0 ? 'Too many attempts' : pendingReceipt ? "We’re unable to confirm your payment" : 'Payment could not be started'}
                               </p>
                               <p className="mt-1 text-sm text-stone-500">
-                                {err || 'Your order is saved. Please check your payment status before attempting another transaction.'}
+                                {err || 'Your order is saved. Pay again will verify the saved payment before another checkout can open.'}
                               </p>
                             </div>
                           </div>
                           <div className="mt-5 flex flex-col gap-2.5">
-                            {pendingReceipt && retryAfter <= 0 && (
-                              <button onClick={() => verifyReceipt(pendingReceipt)} disabled={placing} className="btn-primary w-full !py-3.5">
-                                {placing ? <ButtonLoader label="Checking…" /> : <><RefreshCw size={14} /> Check payment status</>}
-                              </button>
-                            )}
-                            {pendingReceipt && paymentFailed && retryAfter <= 0 && (
-                              <button onClick={() => { setErr(''); placeOrder(pendingReceipt); }} disabled={placing} className="btn-ghost w-full !py-3">
-                                {placing ? <ButtonLoader label="Opening PayU…" /> : 'Try payment again'}
-                              </button>
-                            )}
                             {!pendingReceipt && retryAfter <= 0 && (
                               <button onClick={() => { setErr(''); placeOrder(); }} disabled={placing} className="btn-ghost w-full !py-3">
                                 {placing ? <ButtonLoader label="Opening PayU…" /> : <><RefreshCw size={14} /> Continue to PayU</>}
@@ -485,6 +471,15 @@ export default function CheckoutPage() {
                             )}
                           </div>
                         </>
+                      )}
+
+                      {pendingReceipt && (
+                        <div className="mt-5 flex flex-col gap-2.5" aria-label="Payment recovery options">
+                          <button onClick={() => placeOrder(pendingReceipt)} disabled={placing || retryAfter > 0} className="btn-primary w-full !py-3.5 disabled:opacity-60">
+                            {placing ? <ButtonLoader label="Preparing payment…" /> : <><Lock size={14} /> Pay again</>}
+                          </button>
+                          <Link href="/account" className="btn-ghost w-full text-center">Return to my orders</Link>
+                        </div>
                       )}
 
                       {/* Secure badge — always shown */}
