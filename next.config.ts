@@ -2,8 +2,6 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   experimental: { agentUpgrade: 'security' },
-  // Opt in for a self-contained Node release; npm start remains supported otherwise.
-  ...(process.env.NEXT_STANDALONE === 'true' ? { output: 'standalone' as const } : {}),
   distDir: process.env.NEXT_OUTPUT_DIR || '.next',
   devIndicators: false,
   poweredByHeader: false,

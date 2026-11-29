@@ -1,7 +1,5 @@
 # VPB — Verai Patang Bhandar
 
-**Serverbyt deployment:** See [DEPLOYMENT.md](DEPLOYMENT.md) for the private Node.js release, ZIP upload steps, scoped Apache configuration and hosting prerequisites. Review [SECURITY_REPORT.md](SECURITY_REPORT.md) and [TEST_RESULTS.md](TEST_RESULTS.md) before approving production cutover. This is a full-stack Next.js application, requiring Node 22/24 and PostgreSQL.
-
 A full-stack e-commerce web application for **VPB — Verai Patang Bhandar**, a premium Bareilly manjha and kite shop. Built with Next.js, PostgreSQL, Drizzle ORM, and PayU (with historical transaction records).
 
 ---
@@ -17,7 +15,7 @@ A full-stack e-commerce web application for **VPB — Verai Patang Bhandar**, a 
 | ORM | Drizzle ORM |
 | Authentication | JWT (httpOnly cookies) |
 | Payments | PayU India Hosted Checkout; historical payment records |
-| Deployment | Hostinger Node.js hosting |
+| Deployment | Vercel |
 
 ---
 
@@ -96,7 +94,7 @@ vpb/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/Ved2162/VPB.git
+git clone https://github.com/NexDev2026/VPB.git
 cd VPB
 ```
 
@@ -151,9 +149,7 @@ Copy `.env.example` to `.env` and configure required values. PayU variables and 
 
 This project uses **Drizzle ORM** with PostgreSQL.
 
-### Schema push for a disposable new development database only
-
-Never use schema push on the existing production database. This hosting release requires no schema change. For an authorized existing-database migration, back up first and follow `npm run db:migrate` and [PayU migration safety](docs/payu-migration.md).
+### Push schema to database
 
 ```bash
 npx drizzle-kit push
@@ -167,62 +163,43 @@ Tables: `users`, `products`, `categories`, `orders`, `order_items`, `cart_items`
 
 ---
 
-## Production Deployment on Hostinger
+## Production Deployment on Vercel
 
-This is a full-stack Next.js app. Use **Hostinger Node.js Web App hosting** (a supported Business/Unlimited or Cloud plan), or a VPS with Node.js. Static/PHP-only hosting and uploading files to `public_html` cannot run authentication, APIs, payments or database operations. See [Hostinger's Node.js setup](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/).
+The Vercel configuration and daily WhatsApp recovery schedule have been restored from the previous Vercel revision. Application requests use Next.js server functions; no Apache configuration, static export or standalone Node package is required.
 
-### 1. Deploy from the connected GitHub repository
+### 1. Connect the existing project
 
-The Hostinger settings are part of this project's source code. Commit and push the updated files to the branch connected to your Hostinger Node.js Web App. With automatic deployments enabled for that branch, Hostinger pulls the new commit and detects Next.js from `package.json`.
+In Vercel, open the existing VPB project and confirm **Settings → Git** connects to `NexDev2026/VPB`, with production branch `main`. If creating a new project, import [NexDev2026/VPB](https://github.com/NexDev2026/VPB). Use the repository root containing this `package.json` as Root Directory; do not enter the local computer's parent folder path.
 
-Select the folder containing this `package.json` as the project root in Hostinger. Keep `package-lock.json` and `.nvmrc` in Git along with the application source and assets. Keep credentials in Hostinger's environment settings; `.env` files, local databases and build output must stay out of Git. No ZIP upload is needed.
-
-### 2. Set the build and runtime settings
+### 2. Verify build settings
 
 | Setting | Value |
 |---------|-------|
-| Framework preset | Next.js (full-stack / server rendering) |
-| Node.js | 22.x (24.x is also supported) |
-| Install command, if available | `npm ci --include=dev` |
-| Build command | `npm run build` |
-| Output directory | `.next` (default Next.js output) |
-| Start command, if requested | `npm start` |
+| Framework Preset | Next.js |
+| Node.js | 22.x or 24.x (matches `package.json`) |
+| Install Command | `npm ci --include=dev` |
+| Build Command | `npm run build` (`next build`) |
+| Output Directory | Next.js default; leave the override disabled |
 
-The build script uses `next build --webpack`, as [Hostinger requires for Next.js 16.3.3 and newer](https://www.hostinger.com/support/how-to-fix-next-js-16-turbopack-build-errors-on-hostinger/). Build tools such as TypeScript and Tailwind must be installed during the build. Keep `NEXT_OUTPUT_DIR` unset and let Hostinger assign `PORT`; `next start` reads that port automatically. No Vercel account, CLI or deployment configuration is required.
+Keep `NEXT_OUTPUT_DIR` unset. Remove old self-hosting overrides such as `NEXT_STANDALONE` and custom start/output settings. The production build uses Vercel's normal Next.js integration. See [Next.js on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs) and [supported Node versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions).
 
-### 3. Copy the existing production environment variables
+### 3. Preserve production environment variables
 
-Enter values in Hostinger's environment-variable settings using `.env.example` as the list of names. Preserve the current working production values, including:
+In Vercel **Settings → Environment Variables**, retain the existing working production values. Local `.env` files are private and are not uploaded or committed. Use `.env.example` as the complete list of names.
 
-- `DATABASE_URL`: the **same existing PostgreSQL database**, with its restricted application login. Product uploads, users and orders live there; changing hosts does not require moving the database or converting it to MySQL.
-- `JWT_SECRET`: preserve the existing secret to keep existing tokens valid.
-- All current `PAYU_*`, `RENFLAIR_API_KEY`, `MSG91_*`, `INVOICE_*` and `CRON_SECRET` settings used by the live store.
-- `ALLOW_SEED=false`. Keep `MIGRATION_DATABASE_URL` and seed credentials out of the app environment. Do not copy the old platform's `VERCEL*` variables.
+- Keep the **same `DATABASE_URL` and `JWT_SECRET`** to preserve database records, uploaded images and sessions. This hosting restoration requires no migration, schema push, reset or seeding.
+- Preserve approved `PAYU_ENABLED`, `PAYU_ENV`, `PAYU_CURRENCY`, `PAYU_MERCHANT_KEY` and `PAYU_MERCHANT_SALT`. Do not replace live settings with blank/test defaults. `PAYU_ENV` must be correct at build time because it selects the payment form destinations in CSP.
+- Set `PAYU_BASE_URL` to the established canonical HTTPS store origin, not a temporary preview URL. Preserve the existing origin when the domain remains the same.
+- Preserve current `RENFLAIR_API_KEY`, `MSG91_*`, `INVOICE_*` and `CRON_SECRET` settings. `CRON_SECRET` must contain at least 32 characters for this app. Keep `ALLOW_SEED=false` and migration-owner/seed credentials out of Vercel runtime settings.
+- Give Preview deployments a separate test database and test provider credentials. Never point preview/test jobs at the production database.
 
-Use `NODE_ENV=production` for the running app. If this is a new staging environment, use separate test credentials and a test database with `PAYU_ENABLED=false` until configured. Redeploy after changing settings. `PAYU_ENV` must also be correct at build time because it controls the allowed payment form destinations in the security headers.
+### 4. Restore scheduling and verify the approved deployment
 
-### 4. Connect the domain and verify
+`vercel.json` restores the protected `/api/internal/whatsapp` cron at `0 3 * * *` (03:00 UTC / 08:30 India time). Vercel sends `Authorization: Bearer CRON_SECRET` automatically when the secret is configured. See [Vercel cron management](https://vercel.com/docs/cron-jobs/manage-cron-jobs). Disable any duplicate recovery schedule on the previous host only after the Vercel worker is verified.
 
-Connect the existing domain in Hostinger and enable HTTPS. Set `PAYU_BASE_URL` to the canonical HTTPS origin. If the domain stays the same, the existing PayU return and webhook URLs stay the same; if it changes, update the merchant dashboard:
+The restored Git rules enable `main` and the previously configured PayU preview branches; other branches remain disabled. A push to `main` may trigger the connected Vercel deployment. Publish/deploy only an approved revision. Check Vercel build/function logs, `/api/health` (`200 {"ok":true}`), homepage, product pages, login, cart, admin/delivery panels, uploaded images and invoice downloads. A local build does not establish live deployment success.
 
-- Return, failure and cancellation: `https://your-domain/api/payment/payu/return`
-- Payment notifications: `https://your-domain/api/payment/payu/webhook`
-
-Check `/api/health` returns HTTP 200 with `{"ok":true}`, then verify the shop, admin login, OTP login, uploaded images and invoice downloads. Validate checkout and webhook delivery in staging. This hosting switch requires no schema change or database reset. Existing migration/payment procedures remain in [PayU setup](docs/payu-migration.md).
-
-### 5. Replace the Vercel scheduled task
-
-In the Hostinger website dashboard, open **Advanced → Cron Jobs** and add a custom command calling the existing protected worker:
-
-```sh
-curl --fail --silent --show-error --max-time 110 -H 'Authorization: Bearer REPLACE_WITH_CRON_SECRET' https://your-domain/api/internal/whatsapp
-```
-
-Replace the domain and secret in the private dashboard only. Use `0 3 * * *` to preserve the previous daily recovery schedule (03:00 UTC / 08:30 India time). Immediate order notifications still run after payment; the scheduled call recovers pending work. Use only one active recovery schedule after switching hosts. See [Hostinger cron setup](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/) and [WhatsApp setup](docs/whatsapp.md).
-
-### 6. Disconnect the old hosting
-
-After Hostinger checks pass and the domain points to it, disable the old Vercel cron and disconnect the repository in the old project's Git settings to stop future Vercel builds. Removing `vercel.json` locally does not disconnect an existing Vercel project. Retain the old deployment until the new host is verified.
+In **Settings → Domains**, verify the intended store domain and follow the exact DNS records Vercel provides. Retain the current domain mapping until the Vercel deployment is ready; do not alter `raykaimitation.com` or unrelated websites. PayU return/failure/cancel URLs must use `CANONICAL_ORIGIN/api/payment/payu/return`, with webhook `CANONICAL_ORIGIN/api/payment/payu/webhook`. Follow [PayU staging and controlled cutover](docs/payu-migration.md); genuine gateway tests or live payments require separate approval.
 
 ---
 

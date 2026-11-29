@@ -6,5 +6,5 @@ export default defineConfig([
   ...nextCoreWebVitals.map(config => config.name === 'next/typescript'
     ? { ...config, files: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'] }
     : config),
-  globalIgnores([".next/**", ".next-e2e/**", "releases/**", "test-results/**", "playwright-report/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", ".next-e2e/**", "test-results/**", "playwright-report/**", "out/**", "build/**", "next-env.d.ts"]),
 ]);

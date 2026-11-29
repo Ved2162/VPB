@@ -11,7 +11,7 @@ export default function DeliveryLogin() {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   const { setUser } = useAuth();
-  return <div className="mx-auto max-w-md px-4 py-14">
+  return <main className="mx-auto max-w-md px-4 py-14">
     <div className="rounded-3xl bg-[#1c0f0a] p-8 text-[#f0d9a8] shadow-xl">
       <Truck className="mb-5 text-[#c9a24b]" size={32} />
       <p className="text-xs font-bold uppercase tracking-[.25em] text-[#c9a24b]">VPB delivery team</p>
@@ -35,5 +35,5 @@ export default function DeliveryLogin() {
       </form>
       <p className="mt-5 text-xs">Access is managed by your main administrator.</p>
     </div>
-  </div>;
+  </main>;
 }

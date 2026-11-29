@@ -115,6 +115,3 @@ tmp/pdfs/
 tmp/
 .env.*
 !.env.example
-
-# Private release staging and generated deployment archives
-releases/

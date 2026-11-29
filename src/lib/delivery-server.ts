@@ -1,4 +1,4 @@
-import { clientAddress } from './trusted-client-address';
+import { isIP } from 'node:net';
 import { createHash } from 'node:crypto';
 import { db } from '@/db';
 import { deliveryRateLimits, deliveryStaff, users } from '@/db/schema';
@@ -40,9 +40,11 @@ export async function rateLimit(key: string, limit = 90, windowSeconds = 60) {
     throw Object.assign(new DeliveryError('Too many requests. Please try again shortly.', 429), { retryAfter });
   }
 }
-// Only use a header the ingress overwrites; otherwise retain the shared bucket.
+// Vercel overwrites this header. On other hosts, do not trust client-supplied
+// forwarding headers: use a conservative shared bucket until a trusted proxy is configured.
 export async function rateLimitSource(req: Request, scope: string, limit: number, seconds: number) {
-  const address = clientAddress(req);
+  const value = process.env.VERCEL === '1' ? req.headers.get('x-vercel-forwarded-for')?.split(',')[0].trim() : undefined;
+  const address = value && isIP(value) ? value : null;
   await rateLimit(scope + ':source:' + (address || 'unattributed'), address ? limit : limit * 10, seconds);
 }
 export async function mutation(req: Request, adminOnly = false) {
@@ -57,10 +59,7 @@ export async function jsonBody(req: Request): Promise<Record<string, unknown>> {
 export function deliveryFailure(error: unknown) {
   if (error instanceof DeliveryError) {
     const retryAfter = (error as any).retryAfter as number | undefined;
-    return Response.json({ ok: false, error: error.message, ...(retryAfter ? { retryAfter } : {}) }, {
-      status: error.status,
-      headers: retryAfter ? { 'Retry-After': String(retryAfter) } : undefined,
-    });
+    return Response.json({ ok: false, error: error.message, ...(retryAfter ? { retryAfter } : {}) }, { status: error.status });
   }
   const code = (error as { code?: string; cause?: { code?: string } })?.cause?.code || (error as {code?: string})?.code;
   if (code === '23505') return Response.json({ ok: false, error: 'That phone number or provider name is already in use' }, { status: 409 });
