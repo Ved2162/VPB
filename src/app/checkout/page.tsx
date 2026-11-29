@@ -84,12 +84,16 @@ export default function CheckoutPage() {
   }, [otpCooldown]);
 
   const sendOtp = async () => {
-    if (otpBusy) return;
+    if (otpBusy || otpCooldown > 0) return;
     setErr("");
     if (!otpPhone.trim()) { setErr("Enter your mobile number"); return; }
     const r = await apiFetch("/api/otp/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: otpPhone }) });
     const j = await r.json();
-    if (!j.ok) { if (j.cooldown) setOtpCooldown(j.cooldown); showErr(j.error || 'Unable to send OTP. Please try again.'); return; }
+    if (!j.ok) {
+      const retry = Number(j.cooldown || j.retryAfter || r.headers.get('Retry-After'));
+      if (Number.isFinite(retry) && retry > 0) setOtpCooldown(Math.ceil(retry));
+      showErr(j.error || 'Unable to send OTP. Please try again.'); return;
+    }
     setOtpMasked(j.masked); setOtpStep("otp"); setOtpCooldown(60); toast("OTP sent!");
   };
 

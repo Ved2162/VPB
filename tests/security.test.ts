@@ -4,6 +4,7 @@ import { createTestDatabase } from './database';
 import * as schema from '../src/db/schema';
 import { eq } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
+import { createHash } from 'node:crypto';
 import { signToken, verifyToken } from '../src/lib/auth';
 import { sameOrigin } from '../src/lib/shipment-rules';
 import { readJson, safeReturnPath } from '../src/lib/http-security';
@@ -74,11 +75,93 @@ test('missing new-account name leaves the verified OTP usable for a corrected fo
   expect((await missing.json()).needName).toBe(true);
   expect((await otp.POST(request('/api/otp/verify', { phone: '9400000004', otp: code, name: 'New Customer' }))).status).toBe(200);
 });
-test('OTP send limits survive repeated calls and unavailable SMS creates no active OTP', async () => {
+test('unavailable SMS creates no active OTP and does not consume the phone send quota', async () => {
   expect((await sendOtp.POST(request('/api/otp/send', { phone: '9400000005' }))).status).toBe(503);
-  expect((await sendOtp.POST(request('/api/otp/send', { phone: '9400000005' }))).status).toBe(429);
+  expect((await sendOtp.POST(request('/api/otp/send', { phone: '9400000005' }))).status).toBe(503);
   expect((await database.db.select().from(schema.otpRequests).where(eq(schema.otpRequests.phone, '9400000005'))).length).toBe(0);
+  const key = createHash('sha256').update('otp-send-phone:9400000005').digest('hex');
+  expect(await database.db.select().from(schema.deliveryRateLimits).where(eq(schema.deliveryRateLimits.key, key))).toHaveLength(0);
 });
+
+test('blocked resends return a cooldown without exhausting longer SMS quotas and sending resumes after expiry', async () => {
+  vi.stubEnv('RENFLAIR_API_KEY', 'isolated-sms-provider-test-key');
+  const transport = vi.fn(async () => Response.json({ status: 'SUCCESS' }));
+  vi.stubGlobal('fetch', transport);
+  const phone = '9400000008';
+  const digest = (scope: string) => createHash('sha256').update(scope + ':' + phone).digest('hex');
+  try {
+    expect((await sendOtp.POST(request('/api/otp/send', { phone }))).status).toBe(200);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const blocked = await sendOtp.POST(request('/api/otp/send', { phone }));
+      expect(blocked.status).toBe(429);
+      const body = await blocked.json();
+      expect(body.cooldown).toBeGreaterThan(0);
+      expect(body.cooldown).toBe(body.retryAfter);
+      expect(blocked.headers.get('Retry-After')).toBe(String(body.cooldown));
+    }
+    expect(transport).toHaveBeenCalledTimes(1);
+    for (const scope of ['otp-send-window', 'otp-send-day']) {
+      const [counter] = await database.db.select().from(schema.deliveryRateLimits).where(eq(schema.deliveryRateLimits.key, digest(scope)));
+      expect(counter.count).toBe(1);
+    }
+    await database.db.update(schema.deliveryRateLimits).set({ resetAt: new Date(Date.now() - 1000) }).where(eq(schema.deliveryRateLimits.key, digest('otp-send-phone')));
+    expect((await sendOtp.POST(request('/api/otp/send', { phone }))).status).toBe(200);
+    expect(transport).toHaveBeenCalledTimes(2);
+    for (const scope of ['otp-send-window', 'otp-send-day']) {
+      const [counter] = await database.db.select().from(schema.deliveryRateLimits).where(eq(schema.deliveryRateLimits.key, digest(scope)));
+      expect(counter.count).toBe(2);
+    }
+  } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+});
+test('configured SMS delivery creates a hashed OTP that signs in once without exposing the code', async () => {
+  vi.stubEnv('RENFLAIR_API_KEY', 'isolated-sms-provider-test-key');
+  let deliveredCode = '';
+  const transport = vi.fn(async (url: string) => {
+    const target = new URL(url);
+    expect(target.origin + target.pathname).toBe('https://sms.renflair.in/V1.php');
+    expect(target.searchParams.get('API')).toBe('isolated-sms-provider-test-key');
+    expect(target.searchParams.get('PHONE')).toBe('9400000006');
+    expect([...target.searchParams.keys()].sort()).toEqual(['API', 'OTP', 'PHONE']);
+    deliveredCode = target.searchParams.get('OTP') || '';
+    return Response.json({ status: 'SUCCESS' });
+  });
+  vi.stubGlobal('fetch', transport);
+  try {
+    const sent = await sendOtp.POST(request('/api/otp/send', { phone: '9400000006' }));
+    expect(sent.status).toBe(200);
+    expect(deliveredCode).toMatch(/^\d{6}$/);
+    expect(JSON.stringify(await sent.json())).not.toContain(deliveredCode);
+    expect(transport).toHaveBeenCalledTimes(1);
+    const [record] = await database.db.select().from(schema.otpRequests).where(eq(schema.otpRequests.phone, '9400000006'));
+    expect(record.otpHash).not.toBe(deliveredCode);
+    expect(await bcrypt.compare(deliveredCode, record.otpHash)).toBe(true);
+    const body = { phone: '9400000006', otp: deliveredCode, name: 'SMS login fixture' };
+    const verified = await otp.POST(request('/api/otp/verify', body));
+    expect(verified.status).toBe(200);
+    expect(verified.headers.get('set-cookie')).toContain('HttpOnly');
+    expect((await verified.json()).user.role).toBe('customer');
+    expect((await otp.POST(request('/api/otp/verify', body))).status).toBe(400);
+  } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+});
+
+test('SMS provider failure invalidates the generated OTP instead of allowing an undelivered code to log in', async () => {
+  vi.stubEnv('RENFLAIR_API_KEY', 'isolated-sms-provider-test-key');
+  let undeliveredCode = '';
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    undeliveredCode = new URL(url).searchParams.get('OTP') || '';
+    return Response.json({ status: 'FAILED' });
+  }));
+  try {
+    const failed = await sendOtp.POST(request('/api/otp/send', { phone: '9400000007' }));
+    expect(failed.status).toBe(502);
+    expect(failed.headers.get('Retry-After')).toBe('60');
+    expect(await failed.json()).toMatchObject({ cooldown: 60, retryAfter: 60 });
+    const [record] = await database.db.select().from(schema.otpRequests).where(eq(schema.otpRequests.phone, '9400000007'));
+    expect(record.consumed).toBe(true);
+    expect((await otp.POST(request('/api/otp/verify', { phone: '9400000007', otp: undeliveredCode, name: 'Undelivered fixture' }))).status).toBe(400);
+  } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+});
+
 test('customers cannot edit another address; disabled sessions cannot access addresses', async () => {
   const [address] = await database.db.insert(schema.addresses).values({ userId: other.id, name: 'Other', phone: other.phone!, addressLine: 'Test street', city: 'Bareilly', state: 'UP', pincode: '243001' }).returning();
   const response = await extra.POST(request('/api/extra', { res: 'address', ...address, name: 'Changed' }, customer));

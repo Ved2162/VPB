@@ -1,42 +1,13 @@
 // Disposable local database: never reads .env and never connects to the live database.
 // --payu-sandbox opts into real TEST PayU traffic using an ignored local file.
-import { PGlite } from '@electric-sql/pglite';
+import { createLocalDatabase } from './local-database.mjs';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
-import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
-import ts from 'typescript';
-import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import bcrypt from 'bcryptjs';
 import next from 'next';
 
-const pg = await PGlite.create();
-await pg.exec("SET timezone = 'UTC'");
-const source = await readFile(new URL('../src/db/schema.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const schema = {};
-new Function('require', 'exports', compiled)(createRequire(import.meta.url), schema);
-const baseline = Object.fromEntries(Object.entries(schema).filter(([name]) => !['payuAttempts', 'inventoryReservations', 'productImages', 'invoiceCounters', 'orderInvoices', 'invoiceCancellations', 'orderNotifications', 'deliveryStaff', 'deliveryProviders', 'shipments', 'shipmentHistory', 'deliveryAudit', 'deliveryRateLimits'].includes(name)));
-const snapshot = generateDrizzleJson(baseline);
-  delete snapshot.tables['public.users'].columns.username;
-  delete snapshot.tables['public.users'].columns.session_version;
-  for (const column of ['language', 'status', 'is_demo']) delete snapshot.tables['public.reviews'].columns[column];
-  delete snapshot.tables['public.users'].uniqueConstraints.users_username_unique;
-for (const column of ['checkout_key', 'payu_txn_id', 'payu_payment_id']) delete snapshot.tables['public.orders'].columns[column];
-for (const constraint of ['orders_checkout_key_unique', 'orders_payu_txn_id_unique', 'orders_payu_payment_id_unique']) delete snapshot.tables['public.orders'].uniqueConstraints[constraint];
-await pg.exec((await generateMigration(generateDrizzleJson({}), snapshot)).join('\n'));
-await pg.exec(await readFile(new URL('../migrations/0001_delivery.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0002_admin_username.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0003_order_notifications.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0004_invoices.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0005_product_images.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0006_official_couriers.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0007_reviews.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0008_session_revocation.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0009_inventory_reservations.sql', import.meta.url), 'utf8'));
-await pg.exec(await readFile(new URL('../migrations/0010_payu.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0011_payu_only_default.sql', import.meta.url), 'utf8'));
-  await pg.exec(await readFile(new URL('../migrations/0013_order_amount_precision.sql', import.meta.url), 'utf8'));
+const pg = await createLocalDatabase();
 const passwordHash = await bcrypt.hash('E2e-only-password-2026', 10);
 await pg.query("INSERT INTO users (id,name,phone,password_hash,role) VALUES ('00000000-0000-4000-8000-000000000001','E2E Admin','9000000101',$1,'admin'), ('00000000-0000-4000-8000-000000000002','E2E Customer','9000000102',$1,'customer'), ('00000000-0000-4000-8000-000000000003','Other Customer','9000000103',$1,'customer')", [passwordHash]);
 await pg.exec("UPDATE users SET username='e2eadmin' WHERE role='admin'");

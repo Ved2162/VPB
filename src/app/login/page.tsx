@@ -50,7 +50,7 @@ function LoginForm() {
   if (loading || me) return <SectionLoader label="Checking your account…" />;
 
   const sendOtp = async () => {
-    if (busy) return;
+    if (busy || cooldown > 0) return;
     setErr("");
     if (!phone.trim()) { setErr("Enter your mobile number"); return; }
     setBusy(true);
@@ -62,7 +62,8 @@ function LoginForm() {
     const j = await r.json();
     setBusy(false);
     if (!j.ok) {
-      if (j.cooldown) setCooldown(j.cooldown);
+      const retry = Number(j.cooldown || j.retryAfter || r.headers.get('Retry-After'));
+      if (Number.isFinite(retry) && retry > 0) setCooldown(Math.ceil(retry));
       setErr(j.error || 'Unable to send OTP. Please try again.');
       return;
     }
@@ -111,7 +112,7 @@ function LoginForm() {
   return (
     <div className="mx-auto max-w-md px-4 py-12">
       <div className="card p-7">
-        <OtpAnimation state={busy ? sending ? "sending" : "verifying" : err ? "error" : "waiting"} digits={otp.length} />
+        <OtpAnimation state={busy ? sending ? "sending" : "verifying" : err && step === 'otp' ? "error" : "waiting"} digits={otp.length} />
         <p className="text-[12px] font-bold uppercase tracking-[0.28em] text-[#7a1f1f]">
           {step === "phone" ? "Welcome to VPB" : "Verify OTP"}
         </p>

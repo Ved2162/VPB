@@ -121,6 +121,20 @@ test('customer active status and every order status persist, including out for d
   }
 });
 
+test('admin order saves preserve absent optional contact fields and reject invalid contact values', async () => {
+  const [order] = await database.db.insert(schema.orders).values({ userId: customer.id, orderNumber: 'NULL-CONTACT-ORDER', subtotal: 100, total: 100 }).returning();
+  const context = { params: Promise.resolve({ id: order.id }) };
+  const contact = { customerName: null, customerPhone: null, customerEmail: null };
+  const response = await orderApi.PATCH(request('/api/orders/' + order.id, { ...contact, orderStatus: 'packed', adminNotes: 'Ready for dispatch' }, 'PATCH'), context);
+  expect(response.status).toBe(200);
+  expect((await database.db.select().from(schema.orders).where(eq(schema.orders.id, order.id)))[0]).toMatchObject({ ...contact, orderStatus: 'packed', paymentData: { adminNotes: 'Ready for dispatch' } });
+  for (const [field, maxLength] of [['customerName', 120], ['customerPhone', 20], ['customerEmail', 180]] as const) {
+    for (const value of [123, {}, 'x'.repeat(maxLength + 1)]) {
+      expect((await orderApi.PATCH(request('/api/orders/' + order.id, { [field]: value }, 'PATCH'), context)).status).toBe(400);
+    }
+  }
+});
+
 test('banner and content writes persist; repeated setup does not recreate deletions or reset any data', async () => {
   const banner = await save('banner', { title: 'Before' });
   const updated = { title: 'Saved banner', subtitle: 'Saved subtitle', image: '/images/manjha/m02.png', link: '/shop?tag=featured', active: false };

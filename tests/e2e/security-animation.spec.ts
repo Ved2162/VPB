@@ -30,6 +30,29 @@ test('OTP motion follows sending, failed verification and genuine server success
   const session = await (await page.request.get('/api/auth')).json();
   expect(session.user.role).toBe('customer');
 });
+test('OTP resend honors server retryAfter and resumes after cooldown without repeat requests', async ({ page }) => {
+  await page.clock.install();
+  let requests = 0;
+  await page.route('**/api/otp/send', route => {
+    requests++;
+    return route.fulfill(requests === 1
+      ? { status: 429, json: { ok: false, error: 'Please wait before retrying.', retryAfter: 3 }, headers: { 'Retry-After': '3' } }
+      : { json: { ok: true, masked: '90****0118' } });
+  });
+  await page.goto('/login');
+  await page.getByPlaceholder('9876543210').fill('9000000118');
+  await page.getByRole('button', { name: 'Send OTP', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Resend in 3s', exact: true })).toBeDisabled();
+  await expect(page.getByText('Check your code and try again', { exact: true })).toHaveCount(0);
+  await page.getByPlaceholder('9876543210').press('Enter');
+  expect(requests).toBe(1);
+  await page.clock.fastForward(3000);
+  await expect(page.getByRole('button', { name: 'Send OTP', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Send OTP', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Enter OTP', exact: true })).toBeVisible();
+  expect(requests).toBe(2);
+});
+
 test('protected routes reject forged sessions; API mutations reject cross-origin and oversized bodies', async ({ page, context }) => {
   await context.addCookies([{ name: 'vpb_token', value: 'eyJhbGciOiJub25lIn0.eyJyb2xlIjoiYWRtaW4ifQ.', domain: '127.0.0.1', path: '/' }]);
   await page.goto('/admin'); await expect(page).toHaveURL(/\/admin\/login$/);

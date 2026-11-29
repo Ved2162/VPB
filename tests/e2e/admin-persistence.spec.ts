@@ -87,15 +87,28 @@ test('all editable main-admin data survives save and page reload; failed writes 
   await expect(buyerRow.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
 
   await tab('Orders');
+  const originalOrderResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/admin' && url.searchParams.get('res') === 'order';
+  });
   await page.getByRole('row').filter({ hasText: 'E2E-023' }).click();
-  await page.locator('select:visible').nth(0).selectOption('out_for_delivery');
-  await page.locator('select:visible').nth(1).selectOption('refunded');
-  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
-  await expect(page.getByText('Order updated — customer tracking reflects it', { exact: true })).toBeVisible();
-  await reloadTab('Orders');
-  await page.getByRole('row').filter({ hasText: 'E2E-023' }).click();
-  await expect(page.locator('select:visible').nth(0)).toHaveValue('out_for_delivery');
-  await expect(page.locator('select:visible').nth(1)).toHaveValue('refunded');
+  const { order: originalOrder } = await (await originalOrderResponse).json();
+  try {
+    await page.locator('select:visible').nth(0).selectOption('out_for_delivery');
+    await page.locator('select:visible').nth(1).selectOption('refunded');
+    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    await expect(page.getByText('Order updated — customer tracking reflects it', { exact: true })).toBeVisible();
+    await reloadTab('Orders');
+    await page.getByRole('row').filter({ hasText: 'E2E-023' }).click();
+    await expect(page.locator('select:visible').nth(0)).toHaveValue('out_for_delivery');
+    await expect(page.locator('select:visible').nth(1)).toHaveValue('refunded');
+  } finally {
+    // Delivery scenarios share this paid-order fixture; leave its status intact.
+    const restored = await page.request.patch(`/api/orders/${originalOrder.id}`, {
+      data: { orderStatus: originalOrder.orderStatus, paymentStatus: originalOrder.paymentStatus },
+    });
+    expect(restored.ok()).toBe(true);
+  }
 
   await tab('Products');
   page.once('dialog', prompt => prompt.accept());

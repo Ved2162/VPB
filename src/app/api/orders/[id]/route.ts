@@ -57,9 +57,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (Object.keys(body).some(key => !ALLOWED.includes(key))) throw new DeliveryError('Unsupported order field');
     if (body.orderStatus !== undefined && !['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled'].includes(body.orderStatus)) throw new DeliveryError('Invalid order status');
     if (body.paymentStatus !== undefined && !['pending', 'paid', 'failed', 'refunded'].includes(body.paymentStatus)) throw new DeliveryError('Invalid payment status');
-    if (body.customerName !== undefined && (typeof body.customerName !== 'string' || body.customerName.length > 120)) throw new DeliveryError('Invalid customer name');
-    if (body.customerPhone !== undefined && (typeof body.customerPhone !== 'string' || body.customerPhone.length > 20)) throw new DeliveryError('Invalid customer phone');
-    if (body.customerEmail !== undefined && (typeof body.customerEmail !== 'string' || body.customerEmail.length > 180)) throw new DeliveryError('Invalid customer email');
+    if (body.customerName != null && (typeof body.customerName !== 'string' || body.customerName.length > 120)) throw new DeliveryError('Invalid customer name');
+    if (body.customerPhone != null && (typeof body.customerPhone !== 'string' || body.customerPhone.length > 20)) throw new DeliveryError('Invalid customer phone');
+    if (body.customerEmail != null && (typeof body.customerEmail !== 'string' || body.customerEmail.length > 180)) throw new DeliveryError('Invalid customer email');
     if (body.shippingAddress !== undefined) {
       if (typeof body.shippingAddress !== 'object' || Array.isArray(body.shippingAddress)) throw new DeliveryError('Invalid shipping address');
       const ADDR_KEYS = ['name', 'phone', 'addressLine', 'city', 'state', 'pincode', 'landmark'];

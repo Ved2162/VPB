@@ -1,10 +1,15 @@
 {
   "name": "nextjs-postgresql-template",
   "private": true,
+  "engines": {
+    "node": "22.x || 24.x"
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
+    "sandbox:start": "node scripts/local-sandbox.mjs",
+    "test:payu-sandbox": "playwright test --config playwright.payu-sandbox.config.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node scripts/migrate.mjs",

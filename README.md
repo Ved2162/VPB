@@ -15,7 +15,7 @@ A full-stack e-commerce web application for **VPB — Verai Patang Bhandar**, a 
 | ORM | Drizzle ORM |
 | Authentication | JWT (httpOnly cookies) |
 | Payments | PayU India Hosted Checkout; historical payment records |
-| Deployment | Vercel |
+| Deployment | Hostinger Node.js hosting |
 
 ---
 
@@ -88,7 +88,7 @@ vpb/
 ## Local Development Setup
 
 ### Prerequisites
-- Node.js 20.9+
+- Node.js 22.x (see `.nvmrc`) or 24.x
 - PostgreSQL database (local or cloud — [Neon](https://neon.tech) recommended)
 
 ### 1. Clone the repository
@@ -163,46 +163,62 @@ Tables: `users`, `products`, `categories`, `orders`, `order_items`, `cart_items`
 
 ---
 
-## Production Deployment on Vercel
+## Production Deployment on Hostinger
 
-### 1. Connect repository to Vercel
+This is a full-stack Next.js app. Use **Hostinger Node.js Web App hosting** (a supported Business/Unlimited or Cloud plan), or a VPS with Node.js. Static/PHP-only hosting and uploading files to `public_html` cannot run authentication, APIs, payments or database operations. See [Hostinger's Node.js setup](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/).
 
-- Go to [vercel.com](https://vercel.com) → New Project → Import from GitHub
-- Select the `VPB` repository
+### 1. Deploy from the connected GitHub repository
 
-### 2. Configure environment variables in Vercel
+The Hostinger settings are part of this project's source code. Commit and push the updated files to the branch connected to your Hostinger Node.js Web App. With automatic deployments enabled for that branch, Hostinger pulls the new commit and detects Next.js from `package.json`.
 
-In the Vercel project settings → Environment Variables, add:
+Select the folder containing this `package.json` as the project root in Hostinger. Keep `package-lock.json` and `.nvmrc` in Git along with the application source and assets. Keep credentials in Hostinger's environment settings; `.env` files, local databases and build output must stay out of Git. No ZIP upload is needed.
 
-```
-DATABASE_URL          = your-production-postgresql-url
-JWT_SECRET            = your-strong-random-secret
-PAYU_ENABLED=false
-PAYU_ENV=test
-PAYU_CURRENCY=INR
-PAYU_MERCHANT_KEY=
-PAYU_MERCHANT_SALT=
-PAYU_BASE_URL=
-```
-
-### 3. Build settings (auto-detected)
-
-Vercel auto-detects Next.js. No manual configuration needed.
+### 2. Set the build and runtime settings
 
 | Setting | Value |
 |---------|-------|
-| Framework | Next.js |
-| Build Command | `npm run build` |
-| Output Directory | `.next` |
-| Install Command | `npm install` |
+| Framework preset | Next.js (full-stack / server rendering) |
+| Node.js | 22.x (24.x is also supported) |
+| Install command, if available | `npm ci --include=dev` |
+| Build command | `npm run build` |
+| Output directory | `.next` (default Next.js output) |
+| Start command, if requested | `npm start` |
 
-### 4. Deploy
+The build script uses `next build --webpack`, as [Hostinger requires for Next.js 16.3.3 and newer](https://www.hostinger.com/support/how-to-fix-next-js-16-turbopack-build-errors-on-hostinger/). Build tools such as TypeScript and Tailwind must be installed during the build. Keep `NEXT_OUTPUT_DIR` unset and let Hostinger assign `PORT`; `next start` reads that port automatically. No Vercel account, CLI or deployment configuration is required.
 
-Deploy only after explicit approval and the PayU staging checklist. Vercel builds and deploys the approved revision.
+### 3. Copy the existing production environment variables
 
-### 5. Configure payments only after approval
+Enter values in Hostinger's environment-variable settings using `.env.example` as the list of names. Preserve the current working production values, including:
 
-Follow [PayU configuration, webhook URLs, sandbox evidence and controlled cutover](docs/payu-migration.md). Keep new checkout disabled until staging is verified. The retired gateway URLs return HTTP 410; preserve historical database records. A push to `main` can trigger Vercel deployment; approval is required before commit, push or deployment.
+- `DATABASE_URL`: the **same existing PostgreSQL database**, with its restricted application login. Product uploads, users and orders live there; changing hosts does not require moving the database or converting it to MySQL.
+- `JWT_SECRET`: preserve the existing secret to keep existing tokens valid.
+- All current `PAYU_*`, `RENFLAIR_API_KEY`, `MSG91_*`, `INVOICE_*` and `CRON_SECRET` settings used by the live store.
+- `ALLOW_SEED=false`. Keep `MIGRATION_DATABASE_URL` and seed credentials out of the app environment. Do not copy the old platform's `VERCEL*` variables.
+
+Use `NODE_ENV=production` for the running app. If this is a new staging environment, use separate test credentials and a test database with `PAYU_ENABLED=false` until configured. Redeploy after changing settings. `PAYU_ENV` must also be correct at build time because it controls the allowed payment form destinations in the security headers.
+
+### 4. Connect the domain and verify
+
+Connect the existing domain in Hostinger and enable HTTPS. Set `PAYU_BASE_URL` to the canonical HTTPS origin. If the domain stays the same, the existing PayU return and webhook URLs stay the same; if it changes, update the merchant dashboard:
+
+- Return, failure and cancellation: `https://your-domain/api/payment/payu/return`
+- Payment notifications: `https://your-domain/api/payment/payu/webhook`
+
+Check `/api/health` returns HTTP 200 with `{"ok":true}`, then verify the shop, admin login, OTP login, uploaded images and invoice downloads. Validate checkout and webhook delivery in staging. This hosting switch requires no schema change or database reset. Existing migration/payment procedures remain in [PayU setup](docs/payu-migration.md).
+
+### 5. Replace the Vercel scheduled task
+
+In the Hostinger website dashboard, open **Advanced → Cron Jobs** and add a custom command calling the existing protected worker:
+
+```sh
+curl --fail --silent --show-error --max-time 110 -H 'Authorization: Bearer REPLACE_WITH_CRON_SECRET' https://your-domain/api/internal/whatsapp
+```
+
+Replace the domain and secret in the private dashboard only. Use `0 3 * * *` to preserve the previous daily recovery schedule (03:00 UTC / 08:30 India time). Immediate order notifications still run after payment; the scheduled call recovers pending work. Use only one active recovery schedule after switching hosts. See [Hostinger cron setup](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/) and [WhatsApp setup](docs/whatsapp.md).
+
+### 6. Disconnect the old hosting
+
+After Hostinger checks pass and the domain points to it, disable the old Vercel cron and disconnect the repository in the old project's Git settings to stop future Vercel builds. Removing `vercel.json` locally does not disconnect an existing Vercel project. Retain the old deployment until the new host is verified.
 
 ---
 
@@ -223,6 +239,21 @@ Follow [PayU configuration, webhook URLs, sandbox evidence and controlled cutove
 - Reverse-hash validation and PayU server verification before payment confirmation
 - Idempotent webhook handler — duplicate callbacks do not create duplicate orders
 - Failed payments are recorded but orders are not fulfilled
+
+### Local PayU sandbox
+
+Put your **test** `PAYU_MERCHANT_KEY` and `PAYU_MERCHANT_SALT` in the ignored `.env.payu-sandbox.local` file, then run:
+
+```bash
+npm run build -- --webpack
+npm run sandbox:start
+```
+
+Open [the local sandbox](http://127.0.0.1:3000/__sandbox) and select **Open test store** to sign in as the test customer. The runner forces PayU test mode, uses a separate persistent PostgreSQL-compatible database in ignored `.local-sandbox/`, and keeps WhatsApp notifications disabled. SMS OTP login uses only `RENFLAIR_API_KEY` from the inherited environment or the local `.env` file; no database credentials from that file are used. It never uses the normal `.env` database. Refreshes and server restarts retain test orders. A public-catalog snapshot at `.local-sandbox/catalog.json` is used on first setup when available; otherwise a sample product is created. The test customer already has delivery details and an email, so no real OTP is needed.
+
+Use only [PayU's official sandbox card details](https://docs.payu.in/docs/test-cards-upi-id-and-wallets). Test payments do not charge real money. Keep the runner on localhost. Normal `npm start` continues to use your normal application environment. If PayU's sandbox return page fails to load, reopen Checkout: the saved attempt is checked against PayU before an order is confirmed or another payment is offered.
+
+For opt-in real gateway tests, start `node scripts/e2e-server.mjs --payu-sandbox` separately and run `npm run test:payu-sandbox`. These tests use another disposable database and exercise repeated Back/refresh/revisit recovery, capture, cancellation and same-order retry. The ordinary `npm run test:e2e` suite uses provider test doubles.
 
 ---
 
