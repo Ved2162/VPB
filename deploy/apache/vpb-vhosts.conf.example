@@ -1,0 +1,75 @@
+# ADMINISTRATOR TEMPLATE, NOT .htaccess. Replace account/certificate paths and
+# loopback port. Merge into ONLY these domain vhosts; do not create duplicates.
+# Requires mod_ssl, mod_rewrite, mod_headers, mod_proxy and mod_proxy_http.
+# Canonical choice for this template: vpbbareillymaker.com. Change the choice
+# consistently if the established live merchant origin is vpbbarelimacker.com.
+
+<VirtualHost *:80>
+    ServerName vpbbareillymaker.com
+    ServerAlias vpbbarelimacker.com
+    RewriteEngine On
+    RewriteCond %{HTTP_HOST} !^(vpbbareillymaker\.com|vpbbarelimacker\.com)(?::80)?$ [NC]
+    RewriteRule ^ - [R=404,END]
+    # Serverbyt must preserve its ACME validation handler for this exclusion.
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteRule ^ https://vpbbareillymaker.com%{REQUEST_URI} [R=308,END,NE]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName vpbbareillymaker.com
+    DocumentRoot /home/REPLACE_WITH_ACCOUNT/vpbbareillymaker
+    SSLEngine On
+    # Use Serverbyt-managed certificates; paths below are placeholders.
+    SSLCertificateFile /etc/ssl/serverbyt/vpb-fullchain.pem
+    SSLCertificateKeyFile /etc/ssl/serverbyt/vpb-privkey.pem
+    RewriteEngine On
+    RewriteCond %{HTTP_HOST} !^vpbbareillymaker\.com(?::443)?$ [NC]
+    RewriteRule ^ - [R=404,END]
+    ProxyRequests Off
+    ProxyPreserveHost On
+    ProxyAddHeaders Off
+    ProxyErrorOverride Off
+    RequestHeader unset X-Forwarded-Host
+    RequestHeader unset X-Forwarded-For
+    RequestHeader unset X-VPB-Client-IP
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader set X-VPB-Client-IP "expr=%{REMOTE_ADDR}"
+    # If a CDN is used, REMOTE_ADDR must first be restored through mod_remoteip
+    # trusting ONLY that CDN's published networks, with direct-origin access closed.
+    ProxyPass /.well-known/acme-challenge/ !
+    ProxyPass / http://127.0.0.1:3000/ connectiontimeout=5 timeout=120
+    ProxyPassReverse / http://127.0.0.1:3000/
+    <Directory /home/REPLACE_WITH_ACCOUNT/vpbbareillymaker>
+        Options -Indexes -MultiViews
+        AllowOverride None
+        Require all granted
+    </Directory>
+    # Defense if a private runtime is accidentally placed beneath a public root.
+    <LocationMatch "(?i)^/(?:\.(?!well-known(?:/|$))|src(?:/|$)|scripts(?:/|$)|migrations(?:/|$)|tests(?:/|$)|docs(?:/|$)|node_modules(?:/|$)|(?:package(?:-lock)?|tsconfig)\.json$|(?:server\.js|next\.config\.[^/]+)$)">
+        Require all denied
+    </LocationMatch>
+    ErrorDocument 403 default
+    ErrorDocument 404 default
+    ErrorDocument 500 default
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName vpbbarelimacker.com
+    DocumentRoot /home/REPLACE_WITH_ACCOUNT/vpbbarelimacker
+    SSLEngine On
+    # This certificate must include the alias hostname before redirects can work.
+    SSLCertificateFile /etc/ssl/serverbyt/vpb-fullchain.pem
+    SSLCertificateKeyFile /etc/ssl/serverbyt/vpb-privkey.pem
+    RewriteEngine On
+    RewriteCond %{HTTP_HOST} !^vpbbarelimacker\.com(?::443)?$ [NC]
+    RewriteRule ^ - [R=404,END]
+    RewriteRule ^ https://vpbbareillymaker.com%{REQUEST_URI} [R=308,END,NE]
+    <Directory /home/REPLACE_WITH_ACCOUNT/vpbbarelimacker>
+        Options -Indexes -MultiViews
+        AllowOverride None
+        Require all granted
+    </Directory>
+    ErrorDocument 403 default
+    ErrorDocument 404 default
+    ErrorDocument 500 default
+</VirtualHost>

@@ -1,5 +1,7 @@
 # VPB — Verai Patang Bhandar
 
+**Serverbyt deployment:** See [DEPLOYMENT.md](DEPLOYMENT.md) for the private Node.js release, ZIP upload steps, scoped Apache configuration and hosting prerequisites. Review [SECURITY_REPORT.md](SECURITY_REPORT.md) and [TEST_RESULTS.md](TEST_RESULTS.md) before approving production cutover. This is a full-stack Next.js application, requiring Node 22/24 and PostgreSQL.
+
 A full-stack e-commerce web application for **VPB — Verai Patang Bhandar**, a premium Bareilly manjha and kite shop. Built with Next.js, PostgreSQL, Drizzle ORM, and PayU (with historical transaction records).
 
 ---
@@ -149,7 +151,9 @@ Copy `.env.example` to `.env` and configure required values. PayU variables and 
 
 This project uses **Drizzle ORM** with PostgreSQL.
 
-### Push schema to database
+### Schema push for a disposable new development database only
+
+Never use schema push on the existing production database. This hosting release requires no schema change. For an authorized existing-database migration, back up first and follow `npm run db:migrate` and [PayU migration safety](docs/payu-migration.md).
 
 ```bash
 npx drizzle-kit push

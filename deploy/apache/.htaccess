@@ -1,0 +1,20 @@
+# OPTIONAL guard for each affected domain's PUBLIC document root only.
+# This file does not start Node or proxy requests. See DEPLOYMENT.md.
+# Keep the account-level PHP handler unchanged. Never put application source here.
+Options -Indexes -MultiViews
+DirectoryIndex disabled
+ErrorDocument 403 default
+ErrorDocument 404 default
+ErrorDocument 500 default
+
+RewriteEngine On
+RewriteCond %{HTTP_HOST} !^(vpbbareillymaker\.com|vpbbarelimacker\.com)(?::[0-9]+)?$ [NC]
+RewriteRule ^ - [R=404,END]
+
+# Preserve .well-known for certificate validation; deny other dot paths.
+RewriteRule "(^|/)\.(?!well-known(?:/|$))" - [R=404,END]
+RewriteRule "^(src|scripts|migrations|tests|docs|node_modules|assets/invoice)(/|$)" - [R=404,END,NC]
+<FilesMatch "(?i)^(?:package(?:-lock)?\.json|server\.js|next\.config\..*|tsconfig\.json|.*\.(?:ts|tsx|sql|log|pem|key|zip|map|bak|backup|md))$">
+    Require all denied
+</FilesMatch>
+# No index.html/index.php fallback: Next.js handles every route through Node.

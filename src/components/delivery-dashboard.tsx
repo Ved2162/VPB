@@ -42,7 +42,7 @@ export default function DeliveryDashboard() {
   const admin = settings?.me.role === 'admin';
   const count = (...statuses: string[]) => result?.summary.filter(s => statuses.includes(s.status)).reduce((n, s) => n + s.count, 0) || 0;
   const change = (key: keyof typeof draft, value: string) => setDraft(prev => ({ ...prev, [key]: value }));
-  return <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6">
+  return <div className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6">
     <header className="flex flex-wrap items-center justify-between gap-4"><div><p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[.22em] text-[#7a1f1f]"><Truck size={17} />VPB Operations</p><h1 className="mt-2 font-serif text-3xl font-bold sm:text-4xl">Courier Shipments</h1><p className="mt-2 text-sm text-stone-500">{settings?.me.allOrders ? 'All orders' : 'Your assigned orders'} · Manual courier updates</p></div><div className="flex flex-wrap gap-2"><button onClick={reload} disabled={busy} className="btn-ghost" aria-label="Refresh shipments"><RefreshCw size={16} /></button><button className="btn-ghost" onClick={async () => { await logout(); router.replace('/delivery/login'); }}><LogOut size={16} />Sign out</button></div></header>
     <section className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Shipment summary">{[
       ['To assign (paid)', count('NOT_ASSIGNED')], ['Pending pickup', count('ASSIGNED', 'PICKUP_PENDING')], ['On the way', count('PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY')], ['Delivery failed', count('DELIVERY_FAILED')], ['Returns', count('RETURN_TO_ORIGIN')],
@@ -74,5 +74,5 @@ export default function DeliveryDashboard() {
       </section>
     </>
     {editing && settings && <DeliveryEditor row={editing} settings={settings} close={() => setEditing(null)} saved={() => { setEditing(null); setMessage('Courier details saved. Customer tracking is up to date.'); reload(); }} />}
-  </main>;
+  </div>;
 }

@@ -105,7 +105,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
     if (body.res === "pincode") {
-      const pin = (body.pincode || "").trim();
+      const pin = textField(body.pincode ?? '', 'pincode', 10);
       if (!/^\d{6}$/.test(pin)) return NextResponse.json({ ok: false, error: "Enter a valid 6-digit pincode" }, { status: 400 });
       return NextResponse.json({ ok: true, eta: "Delivery in 4–6 working days", charge: 0, cod: false });
     }

@@ -151,8 +151,8 @@ export async function POST(req: Request) {
       if (!d || typeof d.title !== 'string' || !d.title.trim()) throw new DeliveryError('Title required');
       const rawLink = typeof d.link === 'string' ? d.link : '/shop';
       if (rawLink.length > 220) throw new DeliveryError('Banner link too long');
-      const isSafePath = /^\/[a-zA-Z0-9/_\-?=&#%.]*$/.test(rawLink);
-      const isSafeUrl = /^https:\/\/(www\.)?instagram\.com\//.test(rawLink) || /^https:\/\/(www\.)?vpbbarelimacker\.com\//.test(rawLink);
+      const isSafePath = /^\/(?!\/)[a-zA-Z0-9/_\-?=&#%.]*$/.test(rawLink);
+      const isSafeUrl = /^https:\/\/(www\.)?(instagram\.com|vpbbareillymaker\.com|vpbbarelimacker\.com)\//.test(rawLink);
       if (rawLink !== '' && !isSafePath && !isSafeUrl) throw new DeliveryError('Banner link must be a relative path or a known https URL');
       const rawImage = typeof d.image === 'string' ? d.image : '';
       if (rawImage.length > 500) throw new DeliveryError('Banner image URL too long');

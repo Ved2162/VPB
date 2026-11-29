@@ -1,12 +1,20 @@
 {
   "name": "nextjs-postgresql-template",
   "private": true,
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    }
+  },
   "engines": {
     "node": "22.x || 24.x"
   },
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
+    "build:serverbyt": "node scripts/build-serverbyt.mjs",
+    "package:serverbyt": "node scripts/package-serverbyt.mjs",
+    "package:runtime": "node scripts/package-serverbyt.mjs --runtime",
     "start": "next start",
     "sandbox:start": "node scripts/local-sandbox.mjs",
     "test:payu-sandbox": "playwright test --config playwright.payu-sandbox.config.ts",
