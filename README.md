@@ -94,7 +94,7 @@ vpb/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/NexDev2026/VPB.git
+git clone https://github.com/Ved2162/VPB.git
 cd VPB
 ```
 
@@ -169,7 +169,7 @@ The Vercel configuration and daily WhatsApp recovery schedule have been restored
 
 ### 1. Connect the existing project
 
-In Vercel, open the existing VPB project and confirm **Settings → Git** connects to `NexDev2026/VPB`, with production branch `main`. If creating a new project, import [NexDev2026/VPB](https://github.com/NexDev2026/VPB). Use the repository root containing this `package.json` as Root Directory; do not enter the local computer's parent folder path.
+In Vercel, open the existing VPB project and confirm **Settings → Git** connects to `Ved2162/VPB`, with production branch `main`. If creating a new project, import [Ved2162/VPB](https://github.com/Ved2162/VPB). Use the repository root containing this `package.json` as Root Directory; do not enter the local computer's parent folder path.
 
 ### 2. Verify build settings
 
