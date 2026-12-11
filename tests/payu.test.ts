@@ -100,7 +100,7 @@ test('fresh concurrent Live checkout ignores a matching sandbox attempt and tran
   const [live, duplicate] = await Promise.all(responses.map(response => response.json()));
   expect(live.orderId).not.toBe(f.checkout.orderId);
   expect(live.action).toBe('https://secure.payu.in/_payment');
-  expect(live.fields.amount).toBe('95.00');
+  expect(live.fields.amount).toBe('100.00');
   expect(live.fields.txnid).not.toBe(f.checkout.fields.txnid);
   expect(duplicate.orderId).toBe(live.orderId);
   expect(duplicate.fields.txnid).toBe(live.fields.txnid);
@@ -154,7 +154,7 @@ test('backend pricing and repeated concurrent checkout create one order and one 
   const f = await fixture();
   const responses = await Promise.all([create.POST(request('/api/payment/create', f.body, f.user)), create.POST(request('/api/payment/create', f.body, f.user))]);
   for (const response of responses) expect((await response.json()).fields.txnid).toBe(f.checkout.fields.txnid);
-  expect(f.checkout.fields.amount).toBe('95.00'); expect(f.checkout.action).toBe('https://test.payu.in/_payment');
+  expect(f.checkout.fields.amount).toBe('100.00'); expect(f.checkout.action).toBe('https://test.payu.in/_payment');
   expect(JSON.stringify(f.checkout)).not.toContain('isolated-payu-merchant-salt');
   expect((await database.db.select().from(schema.payuAttempts).where(eq(schema.payuAttempts.orderId, f.checkout.orderId)))).toHaveLength(1);
   expect((await saved(f)).paymentStatus).toBe('pending');
@@ -354,9 +354,9 @@ test('concurrent pay-again requests for one abandoned attempt create only one re
 
 test.each([
   { status: 'pending', unmappedstatus: 'in progress', net_amount_debit: '0' },
-  { status: 'success', unmappedstatus: 'auth', net_amount_debit: '95.00' },
+  { status: 'success', unmappedstatus: 'auth', net_amount_debit: '100.00' },
   { status: 'pending', unmappedstatus: 'pending', net_amount_debit: '0' },
-  { status: 'pending', unmappedstatus: 'initiated', net_amount_debit: '95.00' },
+  { status: 'pending', unmappedstatus: 'initiated', net_amount_debit: '100.00' },
   { status: 'pending', unmappedstatus: 'initiated', net_amount_debit: 'unknown' },
   { status: 'pending', unmappedstatus: 'initiated', net_amount_debit: '0', bank_ref_num: 'BANK-REFERENCE' },
 ])('Pay again stays blocked for processing, debit or bank-reference evidence: %j', async state => {
@@ -376,14 +376,14 @@ test('pay-again eligibility is fresh and is rechecked when the user clicks', asy
   const order = await saved(f);
   expect(canRestartPayuCheckout(order)).toBe(true);
   expect(canRestartPayuCheckout({ ...order, paymentData: { ...order.paymentData, payuVerification: { ...order.paymentData!.payuVerification, checkedAt: new Date(Date.now() - 31000).toISOString() } } })).toBe(false);
-  provider(f, { status: 'success', unmappedstatus: 'auth', net_amount_debit: '95.00' });
+  provider(f, { status: 'success', unmappedstatus: 'auth', net_amount_debit: '100.00' });
   const result = await (await retry.POST(request('/api/payment/retry', { orderId: order.id, previousAttemptId: f.checkout.fields.txnid }, f.user))).json();
   expect(result.needsVerification).toBe(true);
   expect(result.fields).toBeUndefined();
 });
 
 test('a later initiated response cannot erase earlier bank processing evidence', async () => {
-  const f = await fixture(); provider(f, { status: 'success', unmappedstatus: 'auth', net_amount_debit: '95.00' });
+  const f = await fixture(); provider(f, { status: 'success', unmappedstatus: 'auth', net_amount_debit: '100.00' });
   await reconcilePayu(f.checkout.fields.txnid);
   provider(f, { status: 'pending', unmappedstatus: 'initiated', net_amount_debit: '0' });
   const checked = await (await verify.POST(request('/api/payment/payu/verify', { orderId: f.checkout.orderId }, f.user))).json();
@@ -415,7 +415,7 @@ test('two captured attempts are retained for merchant review and never double-fu
   await reconcilePayu(f.checkout.fields.txnid);
   const order = await saved(f);
   expect(order).toMatchObject({ paymentStatus: 'paid', payuTxnId: next.fields.txnid, payuPaymentId: '880001' });
-  expect(order.paymentData?.payuAdditionalCaptures).toEqual({ [f.checkout.fields.txnid]: { paymentId: '880002', amount: 9500, verifiedAt: expect.any(String), reviewRequired: true } });
+  expect(order.paymentData?.payuAdditionalCaptures).toEqual({ [f.checkout.fields.txnid]: { paymentId: '880002', amount: 10000, verifiedAt: expect.any(String), reviewRequired: true } });
   const attempts = await database.db.select().from(schema.payuAttempts).where(eq(schema.payuAttempts.orderId, order.id));
   expect(attempts.every(a => a.status === 'paid')).toBe(true);
   expect((await database.db.select().from(schema.products).where(eq(schema.products.id, f.product.id)))[0].stockQuantity).toBe(4);
@@ -457,10 +457,10 @@ test.each(['bounced', 'dropped'])('concurrent retries after verified %s create o
 
 test('1800 order cannot accept a 1550 PayU transaction or change its payable amount', async () => {
   const f = await fixture(1800);
-  expect(f.checkout.fields.amount).toBe('1710.00');
+  expect(f.checkout.fields.amount).toBe('1800.00');
   provider(f, { amt: '1550.00' });
   await expect(reconcilePayu(f.checkout.fields.txnid)).rejects.toThrow('does not match');
-  expect(await saved(f)).toMatchObject({ total: 1710, paymentStatus: 'pending' });
+  expect(await saved(f)).toMatchObject({ total: 1800, paymentStatus: 'pending' });
 });
 
 test('invalid checkout configuration returns a safe error without another attempt', async () => {

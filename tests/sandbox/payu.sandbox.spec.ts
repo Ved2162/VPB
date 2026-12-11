@@ -45,7 +45,7 @@ async function openSandboxCard(page: Page, context: BrowserContext, quantity: nu
     checkout = await retried.received;
   }
   expect(checkout.action).toBe('https://test.payu.in/_payment');
-  expect(checkout.fields.amount).toBe((quantity * 95).toFixed(2));
+  expect(checkout.fields.amount).toBe((quantity * 100).toFixed(2));
   await expect(page).toHaveURL(/^https:\/\/apitest\.payu\.in\/public\//);
   const originalOrderId = checkout.orderId;
   const attempts = new Set([checkout.fields.txnid]);
@@ -59,7 +59,7 @@ async function openSandboxCard(page: Page, context: BrowserContext, quantity: nu
     await page.getByRole('button', { name: 'Pay again', exact: true }).click();
     checkout = await restarted.received;
     expect(checkout.orderId).toBe(originalOrderId);
-    expect(checkout.fields.amount).toBe((quantity * 95).toFixed(2));
+    expect(checkout.fields.amount).toBe((quantity * 100).toFixed(2));
     expect(attempts.has(checkout.fields.txnid)).toBe(false);
     attempts.add(checkout.fields.txnid);
     await expect(page).toHaveURL(/^https:\/\/apitest\.payu\.in\/public\//);
@@ -97,7 +97,7 @@ test('real sandbox checkout survives three Back/refresh/revisit cycles and then 
     expect(await verification.json()).toMatchObject({ ok: true, paymentStatus: 'paid', orderId: checkout.orderId });
   }
   const order = await (await context.request.get('/api/orders/' + checkout.orderId)).json();
-  expect(order.order).toMatchObject({ total: 95, paymentStatus: 'paid', orderStatus: 'confirmed' });
+  expect(order.order).toMatchObject({ total: 100, paymentStatus: 'paid', orderStatus: 'confirmed' });
   expect(await page.evaluate(() => sessionStorage.getItem('vpb-payu-order'))).toBeNull();
 });
 
@@ -117,7 +117,7 @@ test('cancelled sandbox bank authentication is recovered through verification an
   await page.getByRole('button', { name: 'Pay again', exact: true }).click();
   const next: Checkout = await retried.received;
   expect(next.orderId).toBe(checkout.orderId);
-  expect(next.fields.amount).toBe('190.00');
+  expect(next.fields.amount).toBe('200.00');
   expect(next.fields.txnid).not.toBe(checkout.fields.txnid);
   await expect(page).toHaveURL(/^https:\/\/apitest\.payu\.in\/public\//);
 });

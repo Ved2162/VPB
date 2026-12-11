@@ -65,9 +65,10 @@ export async function renderInvoicePdf(invoice: typeof orderInvoices.$inferSelec
     y += height; doc.moveTo(40, y - 7).lineTo(555, y - 7).strokeColor('#eadfc9').lineWidth(0.5).stroke();
   }
   y += 8;
-  paragraph('Line totals are quantity × unit price, before the order-level discount. Item discounts and tax allocations are not separately recorded.', false, 8);
+  paragraph(s.discount > 0 ? 'Line totals are quantity × unit price, before the order-level discount. Item discounts and tax allocations are not separately recorded.' : 'Line totals are quantity × unit price. Item discounts and tax allocations are not separately recorded.', false, 8);
   space(150);
-  for (const [label, value] of [['Subtotal', s.subtotal], ['Shipping', s.shipping], ['Discount (5%)', -s.discount], ['FINAL PAYABLE', s.total]] as const) {
+  for (const [label, value] of [['Subtotal', s.subtotal], ['Shipping', s.shipping], ['Discount', -s.discount], ['FINAL PAYABLE', s.total]] as const) {
+    if (label === 'Discount' && s.discount === 0) continue;
     const total = label === 'FINAL PAYABLE';
     if (total) doc.rect(310, y - 5, 245, 31).fill('#fff6e3');
     text(label, 310, y, 124, total ? 11 : 9, total); text(currency(value), 435, y, 117, total ? 11 : 9, total, 'right'); y += 30;

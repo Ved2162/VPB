@@ -11,7 +11,7 @@ import { preparePayuCheckout, isRetiredSandboxAttempt, retiredSandboxResult } fr
 import { sameOrigin, DeliveryError, textField } from '@/lib/shipment-rules';
 import { activeUser, rateLimit, deliveryFailure } from '@/lib/delivery-server';
 import { payuLog } from '@/lib/payu-log';
-import { orderDiscount, payableTotal } from '@/lib/pricing';
+import { payableTotal } from '@/lib/pricing';
 
 // Server-side cart validation + PayU checkout preparation.
 // Trusts ONLY the cart lines and re-prices from the database — never the frontend total.
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
       cartSnapshot.push({ id: p.id, qty: it.qty, price: p.price, name: p.name, image: p.images?.[0] || "" });
     }
 
-    const discount = orderDiscount(subtotal);
+    const discount = 0;
     const shipping = 0;
     const total = payableTotal(subtotal, shipping);
 
